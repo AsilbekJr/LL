@@ -8,13 +8,21 @@
 // SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { reminderMessage } from "./message.ts";
+import { reminderMessage, relearnMessage, type ReminderPayload } from "./message.ts";
+
+type Subscription = { id: string; endpoint: string; keys: { p256dh: string; auth: string } };
+
+interface RelearnRow {
+  user_id: string;
+  word_count: number;
+  subscriptions: Subscription[] | null;
+}
 
 interface Row {
   user_id: string;
   due_count: number;
   overdue_count: number;
-  subscriptions: { id: string; endpoint: string; keys: { p256dh: string; auth: string } }[] | null;
+  subscriptions: Subscription[] | null;
 }
 
 const env = (k: string) => {
@@ -50,9 +58,9 @@ Deno.serve(async (req) => {
   let sent = 0;
   let removed = 0;
   let failed = 0;
-  for (const row of (data ?? []) as Row[]) {
-    const payload = JSON.stringify(reminderMessage(row.due_count, row.overdue_count));
-    for (const sub of row.subscriptions ?? []) {
+  const send = async (subs: Subscription[] | null, message: ReminderPayload) => {
+    const payload = JSON.stringify(message);
+    for (const sub of subs ?? []) {
       try {
         await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload, {
           TTL: 6 * 60 * 60,
@@ -71,7 +79,24 @@ Deno.serve(async (req) => {
         }
       }
     }
+  };
+
+  for (const row of (data ?? []) as Row[]) {
+    await send(row.subscriptions, reminderMessage(row.due_count, row.overdue_count));
   }
 
-  return Response.json({ users: (data ?? []).length, sent, removed, failed });
+  // Evening return of today's new words (once a day per user).
+  const relearn = await sb.rpc("claim_relearn_reminders");
+  if (relearn.error) console.error("claim_relearn_reminders", relearn.error.message);
+  for (const row of (relearn.data ?? []) as RelearnRow[]) {
+    await send(row.subscriptions, relearnMessage(row.word_count));
+  }
+
+  return Response.json({
+    users: (data ?? []).length,
+    relearnUsers: (relearn.data ?? []).length,
+    sent,
+    removed,
+    failed,
+  });
 });

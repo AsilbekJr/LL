@@ -245,3 +245,77 @@ describe("session engine", () => {
     });
   });
 });
+
+describe("Birinchi kun qaytishlari in the session", () => {
+  // ctx.now = 2026-11-06 12:00 in Tashkent
+  const tenMin = new Date(ctx.now.getTime() + 10 * 60_000).toISOString();
+
+  it("encounter → first success schedules the 10-minute return", () => {
+    let s = createSession([sc("a", { status: "new", stage: 1 })]);
+    s = answerCard(s, null, ctx).state; // encounter, requeued
+    expect(currentCard(s)?.card.relearnStep).toBe(0);
+    const r = answerCard(s, "good", ctx);
+    expect(r.outcome.card.relearnStep).toBe(1);
+    expect(r.outcome.card.relearnAt).toBe(tenMin);
+    expect(r.outcome.card.dueDate).toBe("2026-11-07");
+  });
+
+  it("a passed return is practice: ladder, stage and due date stay", () => {
+    const card = {
+      ladderStep: 1,
+      stage: 3,
+      dueDate: "2026-11-07",
+      relearnStep: 1,
+      relearnAt: ctx.now.toISOString(),
+    };
+    const r = answerCard(createSession([sc("a", card, { relearn: true })]), "good", ctx);
+    expect(r.outcome.card).toMatchObject({ ladderStep: 1, stage: 3, dueDate: "2026-11-07", relearnStep: 2 });
+    expect(r.outcome.requeue).toBe(false);
+    expect(r.outcome.log.ladderStepAfter).toBe(1);
+    expect(isFinished(r.state)).toBe(true);
+  });
+
+  it("a missed return lapses, comes back in this session and again in 10 minutes", () => {
+    const card = {
+      ladderStep: 1,
+      stage: 3,
+      dueDate: "2026-11-07",
+      relearnStep: 1,
+      relearnAt: ctx.now.toISOString(),
+    };
+    const r = answerCard(createSession([sc("a", card, { relearn: true })]), "again", ctx);
+    expect(r.outcome.card).toMatchObject({
+      ladderStep: 0,
+      dueDate: TODAY,
+      relearnStep: 1,
+      relearnAt: tenMin,
+    });
+    expect(r.outcome.requeue).toBe(true);
+    // The repeat later in the session is an ordinary review.
+    expect(currentCard(r.state)?.relearn).toBe(false);
+  });
+
+  it("step 1 asks to type the word, step 2 a cloze", () => {
+    const env = { pool: [], canSpeak: false, random: rand, gateSteps: 3, ladderLength: 8 };
+    const withExample = { item: item("x", { example_en: "Let's word-x it.", example_uz: "Keling." }) };
+    expect(
+      planExercise(sc("a", { relearnStep: 1, reps: 1 }, { ...withExample, relearn: true }), env).kind,
+    ).toBe("spelling");
+    expect(
+      planExercise(sc("a", { relearnStep: 2, reps: 1 }, { ...withExample, relearn: true }), env).kind,
+    ).toBe("cloze");
+  });
+});
+
+describe("same-day returns of sentences", () => {
+  it("use word order / cloze, never the self-graded flashcard", () => {
+    const env = { pool: [], canSpeak: false, random: rand, gateSteps: 3, ladderLength: 8 };
+    const sentence = { item: item("s", { type: "sentence", english: "I will call you back later." }) };
+    expect(planExercise(sc("a", { relearnStep: 1, reps: 1 }, { ...sentence, relearn: true }), env).kind).toBe(
+      "order",
+    );
+    expect(planExercise(sc("a", { relearnStep: 2, reps: 1 }, { ...sentence, relearn: true }), env).kind).toBe(
+      "cloze",
+    );
+  });
+});

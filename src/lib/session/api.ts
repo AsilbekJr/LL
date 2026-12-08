@@ -27,7 +27,7 @@ type Client = SupabaseClient<Database>;
 const STUDIED = ["learning", "review", "mastered"] as const;
 const ITEM_COLUMNS =
   "id, type, english, uzbek, example_en, example_uz, part_of_speech, notes, cefr_level, context_sentences";
-const CARD_COLUMNS = `id, item_id, direction, stage, ladder_step, due_date, lapses, reps, status, fsrs_state, last_reviewed_at, items(${ITEM_COLUMNS})`;
+const CARD_COLUMNS = `id, item_id, direction, stage, ladder_step, due_date, lapses, reps, status, fsrs_state, last_reviewed_at, relearn_step, relearn_at, items(${ITEM_COLUMNS})`;
 const LOAD_HORIZON_DAYS = 120;
 
 type CardWithItem = Pick<
@@ -43,6 +43,8 @@ type CardWithItem = Pick<
   | "status"
   | "fsrs_state"
   | "last_reviewed_at"
+  | "relearn_step"
+  | "relearn_at"
 > & { items: SessionItem | null };
 
 export interface SessionConfig {
@@ -79,6 +81,8 @@ export function toSrsCard(row: Omit<CardWithItem, "items">): SrsCard {
     reps: row.reps,
     status: row.status,
     fsrsState: (row.fsrs_state as FsrsState | null) ?? null,
+    relearnStep: row.relearn_step ?? null,
+    relearnAt: row.relearn_at ?? null,
   };
 }
 
@@ -100,7 +104,7 @@ export async function loadSession(sb: Client, now = new Date()): Promise<LoadedS
   const dayStart = startOfDayInTz(today, settings.timezone).toISOString();
   const newLimit = settingsRow?.daily_new_limit ?? 15;
 
-  const [due, state, upcoming, backlogStats] = await Promise.all([
+  const [due, state, upcoming, backlogStats, relearn] = await Promise.all([
     sb
       .from("cards")
       .select(CARD_COLUMNS)
@@ -115,6 +119,15 @@ export async function loadSession(sb: Client, now = new Date()): Promise<LoadedS
       .gt("due_date", today)
       .lte("due_date", addDays(today, LOAD_HORIZON_DAYS)),
     loadBacklogStats(sb, today, settings.timezone),
+    // Birinchi kun qaytishlari due now (set today, time has come).
+    sb
+      .from("cards")
+      .select(CARD_COLUMNS)
+      .in("status", [...STUDIED])
+      .not("relearn_step", "is", null)
+      .gte("relearn_at", dayStart)
+      .lte("relearn_at", now.toISOString())
+      .returns<CardWithItem[]>(),
   ]);
 
   const dueRows = check(due).filter((r) => r.items);
@@ -155,8 +168,15 @@ export async function loadSession(sb: Client, now = new Date()): Promise<LoadedS
     const rows = check(await sb.from("cards").select(CARD_COLUMNS).in("id", ids).returns<CardWithItem[]>());
     for (const r of rows) if (r.items && r.status === "new") byId.set(r.id, r);
   }
+  const planned = plan.queue.map((c) => byId.get(c.id)).filter((r): r is CardWithItem => Boolean(r));
+  // Same-day returns come first. A word already in today's plan is reviewed there instead.
+  const plannedItems = new Set([...planned.map((r) => r.item_id), ...plan.deferred.map((c) => c.itemId)]);
+  const relearnRows = check(relearn).filter(
+    (r) => r.items && r.due_date > today && !plannedItems.has(r.item_id),
+  );
+  const relearnIds = new Set(relearnRows.map((r) => r.id));
   const queue = {
-    queue: plan.queue.map((c) => byId.get(c.id)).filter((r): r is CardWithItem => Boolean(r)),
+    queue: [...relearnRows, ...planned],
     dueRemaining: plan.dueRemaining,
   };
   const deferredItems = new Set(plan.deferred.map((c) => c.itemId));
@@ -199,6 +219,7 @@ export async function loadSession(sb: Client, now = new Date()): Promise<LoadedS
       siblingComplete: (sib?.ladder_step ?? 0) >= ladderLength,
       siblingId: sib?.id ?? null,
       deferSibling: deferredItems.has(row.item_id),
+      relearn: relearnIds.has(row.id),
       secondDirection: row.status === "new" && state.startedItems.has(row.item_id),
       cohort: chips.get(row.item_id),
     };
@@ -284,6 +305,9 @@ export async function persistAnswer(sb: Client, w: AnswerWrite): Promise<void> {
       reps: c.reps,
       status: c.status,
       fsrs_state: (c.fsrsState ?? null) as Json | null,
+      // undefined (answers queued before this existed) leaves the columns alone.
+      relearn_step: c.relearnStep,
+      relearn_at: c.relearnAt,
       last_reviewed_at: w.result === null ? undefined : w.reviewedAt,
     })
     .eq("id", c.id);

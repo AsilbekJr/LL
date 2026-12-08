@@ -214,11 +214,18 @@ async function answerOne(page: Page): Promise<boolean> {
   if (await good.isVisible()) return good.click().then(() => true);
   if (await cont.isVisible()) return cont.click().then(() => true);
   if (await check.isVisible()) {
-    // Typed exercises (spelling / listening / cloze): any answer keeps the flow going.
-    const input = page.getByPlaceholder("Javobingiz…");
-    if (await input.isVisible()) await input.fill("x");
-    await check.click();
-    await cont.click();
+    // Context sentence: "Bilmayman" shows the reference, then go on.
+    const sentenceHelp = page.getByRole("button", { name: "Bilmayman — namunani ko'rsat" });
+    if (await sentenceHelp.isVisible()) {
+      await sentenceHelp.click();
+      await cont.click();
+      return true;
+    }
+    // Typed exercises (spelling / listening / cloze): walk the yordam narvoni
+    // to the answer, then skip the retype.
+    const help = page.getByRole("button", { name: /^(Bilmayman — yordam|Yana yordam|Javobni ko'rsatish)$/ });
+    while (await help.isVisible()) await help.click();
+    await skip.click();
     return true;
   }
   if (await choice.isVisible()) {

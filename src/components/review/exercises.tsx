@@ -515,6 +515,8 @@ export function SentenceView({
   const t = uz.review;
   const [value, setValue] = useState("");
   const [grade, setGrade] = useState<SentenceGrade | null>(null);
+  /** "Bilmayman": the learner could not start; show the reference, grade again. */
+  const [gaveUp, setGaveUp] = useState(false);
   const check = () => {
     if (!value.trim()) return;
     const g = gradeSentence(value, ex.reference, ex.term);
@@ -522,7 +524,7 @@ export function SentenceView({
     feedback(g.result === "again" ? "error" : "success");
   };
   const finish = (r: ReviewResult) => onAnswer(r, value);
-  useEnter(() => grade && finish(grade.result), grade !== null);
+  useEnter(() => (gaveUp ? finish("again") : grade && finish(grade.result)), grade !== null || gaveUp);
 
   return (
     <div className="flex flex-col gap-5">
@@ -545,20 +547,41 @@ export function SentenceView({
         spellCheck={false}
         placeholder={t.sentencePlaceholder}
         value={value}
-        disabled={grade !== null}
+        disabled={grade !== null || gaveUp}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !grade) {
+          if (e.key === "Enter" && !e.shiftKey && !grade && !gaveUp) {
             e.preventDefault();
-            check();
+            if (value.trim()) check();
+            else setGaveUp(true);
           }
         }}
       />
 
-      {!grade ? (
-        <Button size="lg" className="w-full" onClick={check} disabled={!value.trim()}>
-          {t.check}
-        </Button>
+      {gaveUp ? (
+        <>
+          <div
+            role="status"
+            className="animate-rise rounded-xl border border-warning/30 bg-warning-soft px-4 py-3"
+          >
+            <p className="text-sm font-semibold text-warning">{t.sentenceGaveUp}</p>
+            <p className="mt-2 text-base text-foreground" lang="en">
+              <span className="text-muted-foreground">{t.sentenceReference}:</span>{" "}
+              <span className="font-semibold">{ex.reference}</span>
+            </p>
+          </div>
+          <SpeakButton text={ex.reference} prefs={speech} autoPlay />
+          <ContinueButton onClick={() => finish("again")} />
+        </>
+      ) : !grade ? (
+        <>
+          <Button size="lg" className="w-full" onClick={check} disabled={!value.trim()}>
+            {t.check}
+          </Button>
+          <Button variant="secondary" size="lg" className="w-full" onClick={() => setGaveUp(true)}>
+            {t.sentenceDontKnow}
+          </Button>
+        </>
       ) : (
         <>
           <div

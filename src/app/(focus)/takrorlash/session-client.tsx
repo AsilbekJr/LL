@@ -44,6 +44,8 @@ import type { ReviewResult } from "@/lib/srs/types";
 import { celebrate, feedback } from "@/lib/feedback/feedback";
 import { uz } from "@/lib/i18n/uz";
 import { cn } from "@/lib/utils";
+import { relearnSummary, relearnWhen } from "@/lib/srs/relearn";
+import { dayInTz } from "@/lib/srs/dates";
 
 export function SessionClient({ aiEnabled }: { aiEnabled: boolean }) {
   const session = useQuery({
@@ -328,11 +330,19 @@ function Session({
             backlog={data.backlog?.active ?? false}
             onRestart={onRestart}
             saving={writer.pending > 0}
+            today={config.today}
+            timezone={config.settings.timezone}
           />
         ) : (
           <div key={state.position} className="animate-rise flex flex-1 flex-col gap-5">
             <div className="flex flex-col items-center gap-2">
-              {sc.cohort ? <CohortChipView chip={sc.cohort} today={config.today} /> : null}
+              {sc.relearn ? (
+                <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  {uz.review.relearnChip(sc.card.relearnStep ?? 1)}
+                </span>
+              ) : sc.cohort ? (
+                <CohortChipView chip={sc.cohort} today={config.today} />
+              ) : null}
               <p className="text-center text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
                 {uz.review.methods[exercise.method]}
               </p>
@@ -420,8 +430,12 @@ function Summary({
   backlog,
   onRestart,
   saving,
+  today,
+  timezone,
 }: {
   onFix: () => void;
+  today: string;
+  timezone: string;
   state: SessionState;
   minutes: number;
   dueRemaining: number;
@@ -433,6 +447,23 @@ function Summary({
 }) {
   const acc = accuracy(state.stats);
   const t = uz.review;
+  // Birinchi kun qaytishlari set in this session: tell when the words come back (once, on mount).
+  const [later] = useState(() => {
+    const now = new Date();
+    const rows = Object.values(state.byId)
+      .filter(
+        (c) =>
+          c.card.relearnStep != null &&
+          c.card.relearnAt != null &&
+          dayInTz(new Date(c.card.relearnAt), timezone) === today,
+      )
+      .map((c) => ({ item_id: c.item.id, relearn_at: c.card.relearnAt ?? null, due_date: c.card.dueDate }));
+    const s = relearnSummary(rows, now, today);
+    const words = s.ready + s.waiting;
+    if (!words) return null;
+    const next = s.nextAt ? relearnWhen(s.nextAt, now, timezone) : { minutes: 1, clock: "" };
+    return t.relearnLater(words, uz.today.relearnWhen(next.minutes, next.clock));
+  });
   // The session is done: a small celebration, once.
   useEffect(() => {
     feedback("complete");
@@ -469,6 +500,7 @@ function Summary({
           </div>
         ))}
       </dl>
+      {later ? <p className="max-w-sm text-sm font-medium text-primary">{later}</p> : null}
       {dueRemaining > 0 ? (
         <p className="text-sm text-muted-foreground">
           {backlog ? uz.backlog.sessionMore(dueRemaining) : t.moreDue(dueRemaining)}

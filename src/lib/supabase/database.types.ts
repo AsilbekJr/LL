@@ -53,6 +53,8 @@ type CardRow = {
   reps: number;
   status: CardStatus;
   fsrs_state: Json | null;
+  relearn_step: number | null;
+  relearn_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -170,6 +172,8 @@ export type Database = {
           reps?: number;
           status?: CardStatus;
           fsrs_state?: Json | null;
+          relearn_step?: number | null;
+          relearn_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

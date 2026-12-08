@@ -37,6 +37,8 @@ export interface SessionCard {
   deferSibling?: boolean;
   /** A known word met in its second direction (UZ→EN) for the first time. */
   secondDirection?: boolean;
+  /** Birinchi kun qaytishi: shown because a same-day return is due (practice, not a ladder review). */
+  relearn?: boolean;
   /** Takrorlash xaritasi: the word's first-study day, review number and place (optional extra). */
   cohort?: CohortChip;
 }
@@ -233,6 +235,16 @@ export function planExercise(sc: SessionCard, env: ExerciseEnv): Exercise {
     return nextProductionMode(sc.production) === "spoken"
       ? { kind: "speak", method: "speaking", contextId }
       : { kind: "write", method: "writing", contextId };
+  }
+
+  // Birinchi kun qaytishlari: type the word (hints allowed), then in the evening fill it into a sentence.
+  // (A self-graded flashcard would show ladder intervals that a return does not use.)
+  if (sc.relearn) {
+    if (sc.item.type === "sentence") {
+      const first = sc.card.relearnStep === 1 ? order(sc, env.random) : cloze(sc);
+      return first ?? order(sc, env.random) ?? cloze(sc) ?? recall(sc);
+    }
+    return sc.card.relearnStep === 1 ? spelling(sc) : (cloze(sc) ?? spelling(sc));
   }
 
   const context = contextExercise(sc);

@@ -39,6 +39,13 @@ export const uz = {
     dark: "Qorong'i",
   },
   today: {
+    // Birinchi kun qaytishlari
+    relearnReady: (n: number) => `${n} ta yangi so'z qaytishga tayyor`,
+    relearnReadyBody: "Yaqinda o'rgangan so'zlaringizni bugunoq mustahkamlang — 1–2 daqiqa.",
+    relearnWaiting: (n: number, when: string) => `${n} ta yangi so'z ${when} qaytadi`,
+    relearnWhen: (minutes: number, clock: string) =>
+      minutes < 60 ? `${minutes} daqiqadan keyin` : `soat ${clock} da`,
+    relearnWaitingBody: "Bir marta ko'rilgan so'z tez unutiladi — shuning uchun shu kuni yana qaytadi.",
     streakChip: (n: number) => `${n} kun ketma-ket`,
     minutes: (n: number) => `(~${n} daqiqa)`,
     dueTitle: "Bugungi takrorlash",
@@ -293,6 +300,22 @@ export const uz = {
     rightAnswer: "To'g'ri javob:",
     yourAnswer: "Siz yozdingiz:",
     overrideCorrect: "Men to'g'ri yozgandim",
+    // yordam narvoni
+    dontKnow: "Bilmayman — yordam",
+    nextHint: "Yana yordam",
+    hintLabel: (n: number, total: number) => `Yordam ${n}/${total}`,
+    letters: (n: number) => `${n} ta harf`,
+    wrongTryHint: "Noto'g'ri — ishoraga qarab yana urinib ko'ring.",
+    retypeTask: (done: number, total: number) =>
+      `Endi to'g'ri javobni o'zingiz yozing (${done}/${total}) — qo'l xotirasi uchun.`,
+    retypeDone: "Barakalla! Bu so'z sessiya oxirida yana chiqadi.",
+    skipRetype: "O'tkazib yuborish",
+    withHints: (n: number) => `Yordam bilan topdingiz (${n} ta) — so'z tezroq qaytadi.`,
+    relearnChip: (step: number) => (step >= 2 ? "Kechki qaytish" : "10 daqiqalik qaytish"),
+    relearnLater: (n: number, when: string) =>
+      `${n} ta yangi so'z ${when} yana qaytadi — vaqti kelganda Bugun sahifasida ko'rinadi.`,
+    sentenceDontKnow: "Bilmayman — namunani ko'rsat",
+    sentenceGaveUp: "Namunani o'qing va ovoz chiqarib ayting. Bu gap keyinroq yana chiqadi.",
     grades: { again: "Qaytadan", hard: "Qiyin", good: "Yaxshi", easy: "Oson" },
     gradeHint: "O'zingizni baholang",
     swipeHint: "← Qaytadan · surib baholang · Yaxshi →",

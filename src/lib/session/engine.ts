@@ -1,5 +1,7 @@
 import { addDays, type IsoDate } from "@/lib/srs/dates";
 import { applyReview, type ReviewOutcome } from "@/lib/srs/scheduler";
+import { nextRelearn } from "@/lib/srs/relearn";
+import type { SrsCard } from "@/lib/srs/types";
 import type { ReviewResult, SrsSettings } from "@/lib/srs/types";
 import type { SessionCard, SiblingPatch } from "./exercise";
 
@@ -84,24 +86,61 @@ export function previewIntervals(sc: SessionCard, ctx: AnswerContext): Record<Re
   };
 }
 
+/**
+ * A passed same-day return (Birinchi kun qaytishi) is practice: it is logged,
+ * but the card keeps its ladder step, stage and due date.
+ */
+export function practiceOutcome(card: SrsCard, result: ReviewResult): ReviewOutcome {
+  return {
+    card,
+    intervalDays: 0,
+    overdueDays: 0,
+    requeue: false,
+    productionRequired: false,
+    itemMastered: false,
+    log: {
+      result,
+      wasOverdue: false,
+      overdueDays: 0,
+      ladderStepBefore: card.ladderStep,
+      ladderStepAfter: card.ladderStep,
+      intervalDays: 0,
+    },
+  };
+}
+
 export function answerCard(s: SessionState, result: ReviewResult | null, ctx: AnswerContext): AnswerResult {
   const sc = currentCard(s);
   if (!sc) throw new Error("Session finished");
 
-  const outcome = applyReview(sc.card, result, {
-    ...ctx,
-    production: sc.production,
-    siblingLadderComplete: sc.siblingComplete,
-    load: s.load,
+  // A missed same-day return is a real lapse; a passed one is practice only.
+  const practice = Boolean(sc.relearn) && result !== null && result !== "again";
+  const reviewed = practice
+    ? practiceOutcome(sc.card, result)
+    : applyReview(sc.card, result, {
+        ...ctx,
+        production: sc.production,
+        siblingLadderComplete: sc.siblingComplete,
+        load: s.load,
+      });
+  const relearn = nextRelearn({
+    before: { relearnStep: sc.card.relearnStep ?? null, relearnAt: sc.card.relearnAt ?? null },
+    result,
+    wasNew: sc.card.status === "new",
+    relearnReview: Boolean(sc.relearn),
+    now: ctx.now ?? new Date(),
+    tz: ctx.settings.timezone,
   });
+  const outcome: ReviewOutcome = { ...reviewed, card: { ...reviewed.card, ...relearn } };
 
-  const byId = { ...s.byId, [sc.card.id]: { ...sc, card: outcome.card } };
+  // A requeued repeat (after a miss) is an ordinary review, not the same-day return again.
+  const byId = { ...s.byId, [sc.card.id]: { ...sc, card: outcome.card, relearn: false } };
   const load = new Map(s.load);
   if (outcome.intervalDays > 0) load.set(outcome.card.dueDate, (load.get(outcome.card.dueDate) ?? 0) + 1);
 
   // Keep the sibling in sync when it is part of this session.
   let siblingPatch: AnswerResult["siblingPatch"] = null;
-  if (sc.deferSibling && sc.siblingId && result !== null) {
+  if (sc.deferSibling && sc.siblingId && result !== null && !practice) {
     // 'random': this word's other direction was due too; it moves to tomorrow.
     siblingPatch = { id: sc.siblingId, dueDate: addDays(ctx.today, 1), onlyIfDueBy: ctx.today };
   }

@@ -24,6 +24,10 @@ export interface SrsCard {
   status: CardStatus;
   /** Serialized ts-fsrs card, only used when srsMode = 'fsrs'. */
   fsrsState?: FsrsState | null;
+  /** Birinchi kun qaytishlari (relearn.ts): null = not in same-day learning. */
+  relearnStep?: number | null;
+  /** When the word comes back today (ISO). */
+  relearnAt?: string | null;
 }
 
 /** Production history needed by the "fake passing" gate. */

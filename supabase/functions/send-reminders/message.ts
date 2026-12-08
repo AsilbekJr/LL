@@ -13,3 +13,13 @@ export function reminderMessage(due: number, overdue: number): ReminderPayload {
       : `Bugun ${due} ta takrorlash sizni kutmoqda`;
   return { title: "LL — takrorlash vaqti", body, url: "/bugun", tag: "ll-reminder" };
 }
+
+/** The evening return of today's new words (Birinchi kun qaytishlari). */
+export function relearnMessage(words: number): ReminderPayload {
+  return {
+    title: "LL — yangi so'zlar qaytdi",
+    body: `Bugun o'rgangan ${words} ta so'zingizni kechqurun bir marta eslang — 1–2 daqiqa`,
+    url: "/takrorlash",
+    tag: "ll-relearn",
+  };
+}

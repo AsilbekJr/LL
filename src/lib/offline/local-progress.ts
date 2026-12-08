@@ -1,5 +1,6 @@
 import { dayInTz, type IsoDate } from "@/lib/srs/dates";
 import type { AnswerWrite, LoadedSession } from "@/lib/session/api";
+import { isRelearnDue } from "@/lib/srs/relearn";
 import type { SrsCard } from "@/lib/srs/types";
 import type { LocalRow, SerializedSession } from "./db";
 
@@ -44,6 +45,7 @@ export function localRowsFromAnswer(w: AnswerWrite): LocalRow[] {
  * freshly loaded while answers are still waiting in the outbox):
  *  - a card answered and scheduled for a later day is removed,
  *  - a card still due today (Again / encounter) keeps its new state,
+ *  - a card whose same-day return is due now stays, as that return,
  *  - productions passed offline count for the gate.
  * Idempotent: applying rows the server already has changes nothing.
  */
@@ -51,6 +53,7 @@ export function applyLocalProgress(
   session: LoadedSession,
   rows: readonly LocalRow[],
   timezone: string,
+  now: Date = new Date(),
 ): LoadedSession {
   const today: IsoDate = session.config.today;
   const cardPatch = new Map<string, Partial<SrsCard>>();
@@ -74,7 +77,12 @@ export function applyLocalProgress(
   const cards = session.cards.flatMap((sc) => {
     const patch = cardPatch.get(sc.card.id);
     const card = patch ? { ...sc.card, ...patch } : sc.card;
-    if (card.dueDate > today) return [];
+    const relearnDue = isRelearnDue(
+      { relearnStep: card.relearnStep ?? null, relearnAt: card.relearnAt ?? null },
+      now,
+      timezone,
+    );
+    if (card.dueDate > today && !relearnDue) return [];
     const p = prod.get(sc.card.itemId);
     const production = p
       ? {
@@ -82,7 +90,7 @@ export function applyLocalProgress(
           spokenPassed: sc.production.spokenPassed || p.spoken,
         }
       : sc.production;
-    return [{ ...sc, card, production }];
+    return [{ ...sc, card, production, relearn: card.dueDate > today ? true : sc.relearn }];
   });
   return { ...session, cards };
 }

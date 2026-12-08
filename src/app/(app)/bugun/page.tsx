@@ -6,6 +6,7 @@ import {
   BookHeart,
   BookOpen,
   Check,
+  Clock,
   Flame,
   Mic,
   Play,
@@ -30,6 +31,7 @@ import { loadTodayState } from "@/lib/session/today-state";
 import { loadCohortTotals, loadWordHistory } from "@/lib/session/cohorts";
 import { backlogQueueOptions, loadBacklogStats, todayBacklog } from "@/lib/session/backlog-state";
 import { intervalOf } from "@/lib/srs/backlog";
+import { relearnSummary, relearnWhen, type RelearnSummary } from "@/lib/srs/relearn";
 import { groupTodayByCohort, wordCohort, type PlanWord } from "@/lib/srs/cohorts";
 import { CohortMap } from "@/components/cohorts/cohort-map";
 import { activeJourney, activeCount, spokenDays } from "@/lib/production/active";
@@ -139,6 +141,15 @@ async function getToday() {
         }
       : null;
   const recap = recapProgress(recapRows, (iso) => dayInTz(new Date(iso), tz));
+
+  // Birinchi kun qaytishlari set for today. An extra: a failure only hides the card.
+  const relearnRes = await supabase
+    .from("cards")
+    .select("item_id, relearn_at, due_date")
+    .in("status", [...STUDIED])
+    .not("relearn_step", "is", null)
+    .gte("relearn_at", dayStart);
+  const relearn = relearnSummary(relearnRes.data ?? [], now, today);
 
   const error = dueRes.error ?? stateRes.error ?? history.error ?? itemsRes.error;
   const state = stateRes.data;
@@ -263,6 +274,9 @@ async function getToday() {
     streak: studyStreak(studiedDays, today),
     cohorts,
     backlog,
+    relearn,
+    /** When the next same-day return comes. */
+    relearnNext: relearn.nextAt ? relearnWhen(relearn.nextAt, now, tz) : null,
     recapDone: recap.days.has(today),
     recapWords: recap.usedOn(today),
     recapStreak: studyStreak(recap.days, today),
@@ -426,6 +440,7 @@ export default async function TodayPage() {
         ) : null}
       </section>
 
+      <RelearnCard summary={t.relearn} next={t.relearnNext} />
       <RecapCard done={t.recapDone} words={t.recapWords} streak={t.recapStreak} />
       {t.story ? <StoryCard done={t.story.done} best={t.story.best} /> : null}
       {t.weekly ? <WeeklyCard {...t.weekly} /> : null}
@@ -457,6 +472,46 @@ export default async function TodayPage() {
         </Link>
       ) : null}
     </>
+  );
+}
+
+/** Birinchi kun qaytishlari: new words coming back today (ready now, or when). */
+function RelearnCard({
+  summary,
+  next,
+}: {
+  summary: RelearnSummary;
+  next: { minutes: number; clock: string } | null;
+}) {
+  if (summary.ready > 0) {
+    return (
+      <Link
+        href="/takrorlash"
+        className="mt-3 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary-soft/50 px-4 py-3 shadow-(--shadow-soft) transition-colors outline-none hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
+          <RotateCcw className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{uz.today.relearnReady(summary.ready)}</span>
+          <span className="block text-xs text-muted-foreground">{uz.today.relearnReadyBody}</span>
+        </span>
+        <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
+    );
+  }
+  if (summary.waiting === 0 || !next) return null;
+  const when = uz.today.relearnWhen(next.minutes, next.clock);
+  return (
+    <div className="mt-3 flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-(--shadow-soft)">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken text-muted-foreground">
+        <Clock className="size-5" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">{uz.today.relearnWaiting(summary.waiting, when)}</span>
+        <span className="block text-xs text-muted-foreground">{uz.today.relearnWaitingBody}</span>
+      </span>
+    </div>
   );
 }
 

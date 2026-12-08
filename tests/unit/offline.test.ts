@@ -142,6 +142,38 @@ describe("offline: applying local answers to a session snapshot", () => {
   });
 });
 
+describe("offline: same-day returns (Birinchi kun qaytishlari)", () => {
+  const firstSuccess = (relearnAt: string) => [
+    {
+      at: at("10:00"),
+      kind: "card" as const,
+      key: "a",
+      data: { dueDate: "2026-11-07", ladderStep: 1, relearnStep: 1, relearnAt },
+    },
+  ];
+
+  it("keeps a word whose return is due now, marked as that return", () => {
+    const out = applyLocalProgress(
+      session([card("a")]),
+      firstSuccess(at("10:10")),
+      TZ,
+      new Date(at("10:15")),
+    );
+    expect(out.cards).toHaveLength(1);
+    expect(out.cards[0]!.relearn).toBe(true);
+  });
+
+  it("drops it while the return is still waiting", () => {
+    const out = applyLocalProgress(
+      session([card("a")]),
+      firstSuccess(at("10:10")),
+      TZ,
+      new Date(at("10:05")),
+    );
+    expect(out.cards).toHaveLength(0);
+  });
+});
+
 describe("offline: snapshot", () => {
   it("serializes the load map and restores it", () => {
     const s = session([card("a")]);
