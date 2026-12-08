@@ -69,7 +69,7 @@ function Requirements({ check }: { check: ProductionCheck }) {
   );
 }
 
-function FeedbackCard({ feedback }: { feedback: AiFeedback }) {
+export function FeedbackCard({ feedback }: { feedback: AiFeedback }) {
   const t = uz.production;
   const clean = feedback.errors.length === 0 && feedback.word_used_correctly;
   return (

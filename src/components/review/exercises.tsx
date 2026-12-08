@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, RotateCcw, X } from "lucide-react";
+import { Check, Loader2, RotateCcw, X } from "lucide-react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
 import { contextSentences, gradeSentence, type SentenceGrade } from "@/lib/items/context-sentences";
 import { checkProduction, MIN_PRODUCTION_WORDS } from "@/lib/text/usage";
+import { FeedbackCard } from "@/components/production/production-task";
+import { useAiFeedback } from "@/components/production/use-ai-feedback";
+import type { AiFeedback } from "@/lib/production/feedback";
 import type { Exercise, SessionItem } from "@/lib/session/exercise";
 import type { ReviewResult } from "@/lib/srs/types";
 import { feedback } from "@/lib/feedback/feedback";
@@ -31,7 +34,8 @@ export function EncounterView({
   speech,
   onAnswer,
   second,
-}: ExerciseProps & { item: SessionItem; speech: SpeechPrefs; second?: boolean }) {
+  aiEnabled = false,
+}: ExerciseProps & { item: SessionItem; speech: SpeechPrefs; second?: boolean; aiEnabled?: boolean }) {
   // O'z gapi: only on a word's very first meeting, and only once per word.
   const askOwn = !second && item.type !== "sentence" && !item.own_sentence?.trim();
   useEnter(() => onAnswer(null));
@@ -74,7 +78,12 @@ export function EncounterView({
       </div>
       <SpeakButton text={item.english} prefs={speech} autoPlay />
       {askOwn ? (
-        <OwnSentence term={item.english} onDone={(text) => onAnswer(null, text ?? undefined)} />
+        <OwnSentence
+          term={item.english}
+          uzbek={item.uzbek}
+          aiEnabled={aiEnabled}
+          onDone={(text) => onAnswer(null, text ?? undefined)}
+        />
       ) : (
         <Button size="lg" className="w-full" autoFocus onClick={() => onAnswer(null)}>
           {uz.review.gotIt}
@@ -88,17 +97,74 @@ export function EncounterView({
  * O'z gapi: one sentence of the learner's own with the new word. Optional —
  * "O'tkazib yuborish" goes on without it. Saved only when the word is used
  * in a sentence of at least MIN_PRODUCTION_WORDS words.
+ * With AI on, the sentence is checked first so a mistake is not practised
+ * later: a clean sentence is saved at once; otherwise the learner picks the
+ * corrected one, fixes it, or keeps their own. If the check fails (offline,
+ * limit, timeout) the sentence is saved as written — AI never blocks.
  */
-function OwnSentence({ term, onDone }: { term: string; onDone: (text: string | null) => void }) {
+function OwnSentence({
+  term,
+  uzbek,
+  aiEnabled,
+  onDone,
+}: {
+  term: string;
+  uzbek: string;
+  aiEnabled: boolean;
+  onDone: (text: string | null) => void;
+}) {
   const t = uz.review;
   const [value, setValue] = useState("");
+  const [review, setReview] = useState<AiFeedback | null>(null);
+  const ai = useAiFeedback();
+  const text = value.trim().replace(/\s+/g, " ");
   const check = checkProduction(value, term);
   const typed = value.trim().length > 0;
-  const save = () => {
-    if (!check.passed) return;
+  const checking = ai.isPending;
+  const corrected = review?.corrected.trim().replace(/\s+/g, " ") ?? "";
+  const canUseCorrected = Boolean(corrected) && corrected !== text && checkProduction(corrected, term).passed;
+
+  const finish = (sentence: string) => {
     feedback("success");
-    onDone(value.trim().replace(/\s+/g, " "));
+    onDone(sentence);
   };
+  const save = () => {
+    if (!check.passed || checking || review) return;
+    if (!aiEnabled) return finish(text);
+    ai.mutate(
+      { text, english: term, uzbek, mode: "written", context: "daily" },
+      {
+        onSuccess: (fb) => {
+          const clean = fb.errors.length === 0 && fb.word_used_correctly;
+          if (clean) finish(text);
+          else setReview(fb);
+        },
+        onError: () => finish(text),
+      },
+    );
+  };
+
+  if (review) {
+    return (
+      <div className="flex flex-col gap-3 rounded-2xl border bg-card px-4 py-4 shadow-(--shadow-soft)">
+        <p className="text-sm" lang="en">
+          <span className="text-muted-foreground">{uz.review.yourAnswer}</span> {text}
+        </p>
+        <FeedbackCard feedback={review} />
+        {canUseCorrected ? (
+          <Button size="lg" className="w-full" autoFocus onClick={() => finish(corrected)}>
+            {t.ownSaveCorrected}
+          </Button>
+        ) : null}
+        <Button variant="secondary" className="w-full" onClick={() => setReview(null)}>
+          {t.ownRewrite}
+        </Button>
+        <Button variant="ghost" className="w-full" onClick={() => finish(text)}>
+          {t.ownKeepMine}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-3 rounded-2xl border bg-card px-4 py-4 shadow-(--shadow-soft)">
       <div>
@@ -114,6 +180,7 @@ function OwnSentence({ term, onDone }: { term: string; onDone: (text: string | n
         maxLength={500}
         placeholder={t.ownPlaceholder}
         value={value}
+        readOnly={checking}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
@@ -130,8 +197,9 @@ function OwnSentence({ term, onDone }: { term: string; onDone: (text: string | n
           {!check.used ? t.ownMissing : !check.longEnough ? t.ownShort(MIN_PRODUCTION_WORDS) : t.ownUsed}
         </p>
       ) : null}
-      <Button size="lg" className="w-full" onClick={save} disabled={!check.passed}>
-        {t.ownSave}
+      <Button size="lg" className="w-full" onClick={save} disabled={!check.passed || checking}>
+        {checking ? <Loader2 className="animate-spin" aria-hidden /> : null}
+        {checking ? t.ownChecking : t.ownSave}
       </Button>
       <Button variant="ghost" className="w-full" onClick={() => onDone(null)}>
         {t.ownSkip}

@@ -172,7 +172,10 @@ function choice(sc: SessionCard, env: ExerciseEnv): Exercise {
  * Cloze from the learner's own sentence. They may have used an inflected
  * form ("postponed" for "postpone"): then that form is the blank.
  */
-export function ownCloze(sentence: string, term: string): { before: string; answer: string; after: string } | null {
+export function ownCloze(
+  sentence: string,
+  term: string,
+): { before: string; answer: string; after: string } | null {
   const exact = makeCloze(sentence, term);
   if (exact) return exact;
   const words = wordTokens(term.replace(/\([^)]*\)/g, " "));

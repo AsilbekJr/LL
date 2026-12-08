@@ -378,7 +378,13 @@ function Session({
                 onDone={onProduction}
               />
             ) : exercise.kind === "encounter" ? (
-              <EncounterView item={sc.item} speech={speech} onAnswer={onAnswer} second={sc.secondDirection} />
+              <EncounterView
+                item={sc.item}
+                speech={speech}
+                onAnswer={onAnswer}
+                second={sc.secondDirection}
+                aiEnabled={aiEnabled}
+              />
             ) : exercise.kind === "choice" ? (
               <ChoiceView ex={exercise} speech={speech} onAnswer={onAnswer} />
             ) : exercise.kind === "recall" ? (
