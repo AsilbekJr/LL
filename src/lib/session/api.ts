@@ -26,7 +26,7 @@ type Client = SupabaseClient<Database>;
 
 const STUDIED = ["learning", "review", "mastered"] as const;
 const ITEM_COLUMNS =
-  "id, type, english, uzbek, example_en, example_uz, part_of_speech, notes, cefr_level, context_sentences";
+  "id, type, english, uzbek, example_en, example_uz, part_of_speech, notes, cefr_level, context_sentences, own_sentence";
 const CARD_COLUMNS = `id, item_id, direction, stage, ladder_step, due_date, lapses, reps, status, fsrs_state, last_reviewed_at, relearn_step, relearn_at, items(${ITEM_COLUMNS})`;
 const LOAD_HORIZON_DAYS = 120;
 
@@ -270,11 +270,20 @@ export interface AnswerWrite {
   siblingPatch: SiblingPatch | null;
   /** Writing/speaking stage: the learner's sentence (saved before the card). */
   production?: ProductionWrite | null;
+  /** O'z gapi written on the first encounter (saved to the item). */
+  ownSentence?: { itemId: string; text: string } | null;
 }
 
 export async function persistAnswer(sb: Client, w: AnswerWrite): Promise<void> {
   const c = w.outcome.card;
   if (w.production) await saveProductions(sb, [w.production]);
+  if (w.ownSentence) {
+    const own = await sb
+      .from("items")
+      .update({ own_sentence: w.ownSentence.text.slice(0, 500) })
+      .eq("id", w.ownSentence.itemId);
+    if (own.error) throw new DbWriteError(own.error);
+  }
   // Log first (idempotent on client_id), then the card state.
   const log = await sb.from("review_logs").upsert(
     {

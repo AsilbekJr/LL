@@ -7,6 +7,7 @@ import { pickContext } from "@/lib/production/contexts";
 import { methodForStage } from "@/lib/srs/stages";
 import type { ItemType, ProductionProgress, ReviewMethod, SrsCard } from "@/lib/srs/types";
 import { clozeLongestWord, makeCloze, sentenceTokens } from "@/lib/text/answer";
+import { wordForms, wordTokens } from "@/lib/text/usage";
 import { contextSentences, pickContextSentence, TRANSLATE_FROM_STAGE } from "@/lib/items/context-sentences";
 
 export interface SessionItem {
@@ -21,6 +22,8 @@ export interface SessionItem {
   cefr_level?: CefrLevel | null;
   /** Gap orqali yodlash: sentences in different situations (jsonb; parse with contextSentences). */
   context_sentences?: unknown;
+  /** O'z gapi: the learner's own sentence with the word, written on the first encounter. */
+  own_sentence?: string | null;
 }
 
 export interface SessionCard {
@@ -165,23 +168,33 @@ function choice(sc: SessionCard, env: ExerciseEnv): Exercise {
   };
 }
 
+/**
+ * Cloze from the learner's own sentence. They may have used an inflected
+ * form ("postponed" for "postpone"): then that form is the blank.
+ */
+export function ownCloze(sentence: string, term: string): { before: string; answer: string; after: string } | null {
+  const exact = makeCloze(sentence, term);
+  if (exact) return exact;
+  const words = wordTokens(term.replace(/\([^)]*\)/g, " "));
+  const core = words.length > 1 && words[0] === "to" ? words.slice(1) : words;
+  if (core.length !== 1) return null;
+  const forms = wordForms(core[0]!);
+  const hit = (sentence.match(/\p{L}[\p{L}'-]*/gu) ?? []).find((t) => forms.has(t.toLowerCase()));
+  return hit ? makeCloze(sentence, hit) : null;
+}
+
 function cloze(sc: SessionCard): Exercise | null {
   const { item } = sc;
-  const c =
-    item.type === "sentence"
-      ? clozeLongestWord(item.english)
-      : item.example_en
-        ? makeCloze(item.example_en, item.english)
-        : null;
+  if (item.type === "sentence") {
+    const c = clozeLongestWord(item.english);
+    return c ? { kind: "cloze", method: "cloze", ...c, hint: item.uzbek } : null;
+  }
+  // O'z gapi first: the learner's own sentence is the strongest cue.
+  const own = item.own_sentence ? ownCloze(item.own_sentence, item.english) : null;
+  if (own) return { kind: "cloze", method: "cloze", ...own, hint: item.uzbek };
+  const c = item.example_en ? makeCloze(item.example_en, item.english) : null;
   if (!c) return null;
-  return {
-    kind: "cloze",
-    method: "cloze",
-    before: c.before,
-    after: c.after,
-    answer: c.answer,
-    hint: item.type === "sentence" ? item.uzbek : (item.example_uz ?? item.uzbek),
-  };
+  return { kind: "cloze", method: "cloze", ...c, hint: item.example_uz ?? item.uzbek };
 }
 
 function order(sc: SessionCard, random: () => number): Exercise | null {

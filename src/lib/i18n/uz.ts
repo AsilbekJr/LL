@@ -314,6 +314,16 @@ export const uz = {
     relearnChip: (step: number) => (step >= 2 ? "Kechki qaytish" : "10 daqiqalik qaytish"),
     relearnLater: (n: number, when: string) =>
       `${n} ta yangi so'z ${when} yana qaytadi — vaqti kelganda Bugun sahifasida ko'rinadi.`,
+    // O'z gapi (first encounter)
+    ownTitle: "O'z gapingiz",
+    ownBody: "Shu so'z bilan o'z hayotingizdan bitta gap yozing — o'zingiz tuzgan gap ancha yaxshi esda qoladi.",
+    ownPlaceholder: "Masalan: I postponed my English lesson again.",
+    ownUsed: "So'z ishlatildi",
+    ownMissing: "So'zni gapda ishlating",
+    ownShort: (n: number) => `Kamida ${n} ta so'zdan iborat gap yozing`,
+    ownSave: "Saqlash va davom etish",
+    ownSkip: "O'tkazib yuborish",
+    ownSaved: "Gapingiz saqlandi — keyingi mashqlarda shu gap chiqadi.",
     sentenceDontKnow: "Bilmayman — namunani ko'rsat",
     sentenceGaveUp: "Namunani o'qing va ovoz chiqarib ayting. Bu gap keyinroq yana chiqadi.",
     grades: { again: "Qaytadan", hard: "Qiyin", good: "Yaxshi", easy: "Oson" },

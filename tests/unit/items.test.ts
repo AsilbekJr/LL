@@ -122,6 +122,7 @@ describe("library", () => {
     example_en: null,
     example_uz: null,
     notes: null,
+    own_sentence: null,
     tags: [],
     source: "manual",
     pack_id: null,

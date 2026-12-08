@@ -98,6 +98,7 @@ export type Database = {
           example_uz: string | null;
           context_sentences: Json;
           notes: string | null;
+          own_sentence: string | null;
           tags: string[];
           source: "manual" | "import";
           pack_id: string | null;
@@ -116,6 +117,7 @@ export type Database = {
           example_uz?: string | null;
           context_sentences?: Json;
           notes?: string | null;
+          own_sentence?: string | null;
           tags?: string[];
           source?: "manual" | "import";
           pack_id?: string | null;

@@ -240,6 +240,13 @@ function Session({
       // A passed production counts towards the gate before the card is graded.
       const base = production?.passed ? recordProduction(state, sc.item.id, production.mode) : state;
       const r = answerCard(base, result, { ...ctx, now });
+      // O'z gapi from the first encounter: kept on the item for the rest of this session too.
+      const own = exercise.kind === "encounter" && responseText?.trim() ? responseText.trim() : null;
+      if (own) {
+        for (const [id, c] of Object.entries(r.state.byId)) {
+          if (c.item.id === sc.item.id) r.state.byId[id] = { ...c, item: { ...c.item, own_sentence: own } };
+        }
+      }
       setState(r.state);
       if (isFinished(r.state)) setFinishedAt(now.getTime());
       writer.push({
@@ -252,6 +259,7 @@ function Session({
         outcome: r.outcome,
         siblingPatch: r.siblingPatch,
         production: production ?? null,
+        ownSentence: own ? { itemId: sc.item.id, text: own } : null,
       });
     },
     [state, sc, ctx, exercise, writer],

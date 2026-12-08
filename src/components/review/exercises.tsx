@@ -6,6 +6,7 @@ import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
 import { contextSentences, gradeSentence, type SentenceGrade } from "@/lib/items/context-sentences";
+import { checkProduction, MIN_PRODUCTION_WORDS } from "@/lib/text/usage";
 import type { Exercise, SessionItem } from "@/lib/session/exercise";
 import type { ReviewResult } from "@/lib/srs/types";
 import { feedback } from "@/lib/feedback/feedback";
@@ -31,6 +32,8 @@ export function EncounterView({
   onAnswer,
   second,
 }: ExerciseProps & { item: SessionItem; speech: SpeechPrefs; second?: boolean }) {
+  // O'z gapi: only on a word's very first meeting, and only once per word.
+  const askOwn = !second && item.type !== "sentence" && !item.own_sentence?.trim();
   useEnter(() => onAnswer(null));
   return (
     <div className="flex flex-col gap-6">
@@ -70,8 +73,68 @@ export function EncounterView({
         ) : null}
       </div>
       <SpeakButton text={item.english} prefs={speech} autoPlay />
-      <Button size="lg" className="w-full" autoFocus onClick={() => onAnswer(null)}>
-        {uz.review.gotIt}
+      {askOwn ? (
+        <OwnSentence term={item.english} onDone={(text) => onAnswer(null, text ?? undefined)} />
+      ) : (
+        <Button size="lg" className="w-full" autoFocus onClick={() => onAnswer(null)}>
+          {uz.review.gotIt}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * O'z gapi: one sentence of the learner's own with the new word. Optional —
+ * "O'tkazib yuborish" goes on without it. Saved only when the word is used
+ * in a sentence of at least MIN_PRODUCTION_WORDS words.
+ */
+function OwnSentence({ term, onDone }: { term: string; onDone: (text: string | null) => void }) {
+  const t = uz.review;
+  const [value, setValue] = useState("");
+  const check = checkProduction(value, term);
+  const typed = value.trim().length > 0;
+  const save = () => {
+    if (!check.passed) return;
+    feedback("success");
+    onDone(value.trim().replace(/\s+/g, " "));
+  };
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border bg-card px-4 py-4 shadow-(--shadow-soft)">
+      <div>
+        <p className="text-sm font-semibold">{t.ownTitle}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{t.ownBody}</p>
+      </div>
+      <Textarea
+        rows={2}
+        lang="en"
+        autoComplete="off"
+        autoCapitalize="sentences"
+        spellCheck={false}
+        maxLength={500}
+        placeholder={t.ownPlaceholder}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            save();
+          }
+        }}
+      />
+      {typed ? (
+        <p
+          role="status"
+          className={cn("text-xs font-medium", check.passed ? "text-success" : "text-muted-foreground")}
+        >
+          {!check.used ? t.ownMissing : !check.longEnough ? t.ownShort(MIN_PRODUCTION_WORDS) : t.ownUsed}
+        </p>
+      ) : null}
+      <Button size="lg" className="w-full" onClick={save} disabled={!check.passed}>
+        {t.ownSave}
+      </Button>
+      <Button variant="ghost" className="w-full" onClick={() => onDone(null)}>
+        {t.ownSkip}
       </Button>
     </div>
   );

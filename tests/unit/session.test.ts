@@ -11,6 +11,7 @@ import {
 } from "@/lib/session/engine";
 import {
   isProductionPending,
+  ownCloze,
   planExercise,
   shuffle,
   type SessionCard,
@@ -317,5 +318,34 @@ describe("same-day returns of sentences", () => {
     expect(planExercise(sc("a", { relearnStep: 2, reps: 1 }, { ...sentence, relearn: true }), env).kind).toBe(
       "cloze",
     );
+  });
+});
+
+describe("O'z gapi", () => {
+  const env = { pool: [], canSpeak: false, random: rand, gateSteps: 3, ladderLength: 8 };
+
+  it("ownCloze blanks the exact word, or the inflected form the learner used", () => {
+    expect(ownCloze("I postpone it often.", "postpone")?.answer).toBe("postpone");
+    expect(ownCloze("I postponed my lesson again.", "postpone")?.answer).toBe("postponed");
+    expect(ownCloze("She gave up smoking.", "give up")).toBeNull();
+    expect(ownCloze("Nothing here.", "postpone")).toBeNull();
+  });
+
+  it("the learner's own sentence is the first cloze source", () => {
+    const own = item("x", {
+      english: "postpone",
+      example_en: "They postpone the match.",
+      own_sentence: "I postponed my lesson again.",
+    });
+    const ex = planExercise(sc("a", { stage: 6, reps: 0 }, { item: own }), env);
+    expect(ex).toMatchObject({ kind: "cloze", answer: "postponed", hint: own.uzbek });
+  });
+
+  it("falls back to the example when the own sentence cannot be blanked", () => {
+    const own = item("x", { english: "give up", example_en: "Never give up.", own_sentence: "She gave up." });
+    expect(planExercise(sc("a", { stage: 6, reps: 0 }, { item: own }), env)).toMatchObject({
+      kind: "cloze",
+      answer: "give up",
+    });
   });
 });
