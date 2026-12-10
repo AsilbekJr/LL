@@ -606,6 +606,19 @@ export const uz = {
     running: "Tozalanmoqda…",
     failed: "Tozalab bo'lmadi, hech narsa o'zgarmadi",
   },
+  senses: {
+    loading: "AI so'zning ma'nolarini qidirmoqda…",
+    title: (n: number) => `Bu so'zning ${n} ta ma'nosi bor — qaysi birini o'rganasiz?`,
+    single: "So'zning ma'nosi",
+    hint: "Tanlasangiz, tarjima, misol, so'z turkumi va izoh shu ma'noga moslanadi.",
+  },
+  examples: {
+    change: "Misolni o'zgartirish",
+    changing: "AI yangi misol yozmoqda…",
+    changeHint: "Misol qiyin yoki esda qolmasa — AI soddaroq, yorqinroq misol yozadi.",
+    failed: "Yangi misol olinmadi. Birozdan keyin qayta urinib ko'ring.",
+    changed: "Misol yangilandi.",
+  },
   admin: {
     title: "Foydalanuvchilar",
     description: "Yangi hisob ochish va saytga kirishni boshqarish (faqat admin).",

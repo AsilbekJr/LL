@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useForm, useWatch, useFormState } from "react-hook-form";
-import { ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { BottomActionBar } from "@/components/common/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import { CEFR_LEVELS, inferItemType, itemInputSchema, type ItemDraft } from "@/l
 import { uz } from "@/lib/i18n/uz";
 import { cn } from "@/lib/utils";
 import { loadAll, type VocabEntry } from "@/lib/vocab/dictionary";
+import { fetchNewExample, fetchSenses, type Sense } from "@/lib/items/word-ai";
 import { WordAutocomplete } from "./word-autocomplete";
 
 interface FormValues {
@@ -67,6 +68,8 @@ interface ItemFormProps {
   autoDetails?: { ai: boolean };
   /** Keep the submit button pinned to the bottom of the screen (Add page). */
   stickySubmit?: boolean;
+  /** AI word tools (meanings, "new example") without auto-filling (e.g. the edit dialog). */
+  aiTools?: boolean;
 }
 
 type DetailField = "part_of_speech" | "example_en" | "example_uz" | "notes";
@@ -81,7 +84,9 @@ export function ItemForm({
   autoDetails,
   stickySubmit,
   lookupInitial,
+  aiTools,
 }: ItemFormProps) {
+  const ai = Boolean(autoDetails?.ai || aiTools);
   const t = uz.items;
   const formId = useId();
   const [filling, setFilling] = useState<"idle" | "busy" | "done">("idle");
@@ -98,10 +103,80 @@ export function ItemForm({
   const { errors, isSubmitting } = useFormState({ control });
 
   const english = useWatch({ control, name: "english" });
+  const uzbekNow = useWatch({ control, name: "uzbek" });
   const guessed = english.trim() ? t.types[inferItemType(english)] : null;
+
+  // ---------- Ma'nolar: the meanings of the typed word (AI) --------------------
+  const [senses, setSenses] = useState<{ word: string; status: "busy" | "done"; list: Sense[] } | null>(null);
+  const sensesFor = useRef("");
+
+  async function loadSenses(word: string) {
+    const w = word.trim();
+    const key = w.toLowerCase();
+    if (!ai || w.length < 2 || w.length > 80 || inferItemType(w) === "sentence" || sensesFor.current === key)
+      return;
+    sensesFor.current = key;
+    setSenses({ word: key, status: "busy", list: [] });
+    const list = await fetchSenses(w);
+    if (sensesFor.current !== key) return;
+    setSenses(list && list.length ? { word: key, status: "done", list } : null);
+  }
+
+  /** The learner picked a meaning: it replaces translation, example, part of speech, level and note. */
+  function chooseSense(s: Sense) {
+    const opts = { shouldDirty: true, shouldValidate: true } as const;
+    fillRun.current++; // stop any fill still running for the old meaning
+    pendingFill.current = null;
+    setValue("uzbek", s.uzbek, opts);
+    autoUzbek.current = ""; // chosen, not guessed: later lookups must not replace it
+    setTranslating("idle");
+    const level = CEFR_LEVELS.find((l) => l === s.level);
+    if (level) setValue("cefr_level", level, opts);
+    setValue("part_of_speech", s.part_of_speech, opts);
+    setValue("example_en", s.example_en, opts);
+    setValue("example_uz", s.example_uz, opts);
+    setValue("notes", s.notes, opts);
+    autoValues.current = {};
+    exampleHistory.current = [s.example_en];
+    setShowMore(true);
+    setFilling("done");
+  }
+
+  // ---------- Misolni o'zgartirish: a new, easier example (AI) --------------------
+  const [exampleState, setExampleState] = useState<"idle" | "busy" | "error">("idle");
+  const exampleHistory = useRef<string[]>([]);
+
+  async function newExample() {
+    const english = getValues("english").trim();
+    const uzbek = getValues("uzbek").trim();
+    if (!english || !uzbek || exampleState === "busy") return;
+    const current = getValues("example_en").trim();
+    if (current && !exampleHistory.current.includes(current)) exampleHistory.current.push(current);
+    setExampleState("busy");
+    try {
+      const ex = await fetchNewExample({
+        english,
+        uzbek,
+        part_of_speech: getValues("part_of_speech").trim() || undefined,
+        level: getValues("cefr_level") || undefined,
+        avoid: exampleHistory.current.slice(-6),
+      });
+      fillRun.current++; // a late auto-fill must not bring the old example back
+      setValue("example_en", ex.example_en, { shouldDirty: true });
+      setValue("example_uz", ex.example_uz, { shouldDirty: true });
+      autoValues.current.example_en = undefined;
+      autoValues.current.example_uz = undefined;
+      exampleHistory.current.push(ex.example_en);
+      setShowMore(true);
+      setExampleState("idle");
+    } catch {
+      setExampleState("error");
+    }
+  }
 
   // A dictionary pick fills the fields the learner has not filled yet.
   function onPick(entry: VocabEntry) {
+    void loadSenses(entry.english);
     const opts = { shouldDirty: true, shouldValidate: false } as const;
     if (!getValues("uzbek").trim()) setValue("uzbek", entry.uzbek, opts);
     if (!getValues("cefr_level")) setValue("cefr_level", entry.level, opts);
@@ -285,6 +360,7 @@ export function ItemForm({
                   // After a tap on a suggestion the pick has already filled the form.
                   window.setTimeout(() => {
                     if (uzbekFree()) pendingFill.current = lookupTyped();
+                    void loadSenses(getValues("english"));
                   }, 300);
                 }}
                 inputRef={field.ref}
@@ -315,6 +391,15 @@ export function ItemForm({
           />
         </Field>
       </div>
+
+      {senses && senses.word === english.trim().toLowerCase() ? (
+        <SensePicker
+          senses={senses.list}
+          busy={senses.status === "busy"}
+          current={uzbekNow}
+          onChoose={chooseSense}
+        />
+      ) : null}
 
       <div className="grid gap-5 sm:grid-cols-3">
         <Field id="type" label={t.type} hint={guessed ? t.autoType(guessed) : undefined}>
@@ -375,6 +460,27 @@ export function ItemForm({
               <Textarea rows={2} lang="uz" {...register("example_uz")} />
             </Field>
           </div>
+          {ai ? (
+            <div className="-mt-2 flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void newExample()}
+                disabled={exampleState === "busy" || !english.trim() || !uzbekNow.trim()}
+              >
+                {exampleState === "busy" ? (
+                  <Loader2 className="animate-spin" aria-hidden />
+                ) : (
+                  <RefreshCw aria-hidden />
+                )}
+                {exampleState === "busy" ? uz.examples.changing : uz.examples.change}
+              </Button>
+              <span className="text-xs text-muted-foreground" aria-live="polite">
+                {exampleState === "error" ? uz.examples.failed : uz.examples.changeHint}
+              </span>
+            </div>
+          ) : null}
           <div className="grid gap-5 sm:grid-cols-[1fr_2fr]">
             <Field id="part_of_speech" label={t.pos} optional>
               <Input autoComplete="off" placeholder="verb, noun…" {...register("part_of_speech")} />
@@ -413,5 +519,83 @@ export function ItemForm({
         </Button>
       )}
     </form>
+  );
+}
+
+/** Ma'nolar: the meanings AI found for the word; picking one fills the card for that meaning. */
+function SensePicker({
+  senses,
+  busy,
+  current,
+  onChoose,
+}: {
+  senses: Sense[];
+  busy: boolean;
+  current: string;
+  onChoose: (s: Sense) => void;
+}) {
+  const t = uz.senses;
+  const chosen = current.trim().toLowerCase();
+  return (
+    <div className="rounded-xl border bg-sunken/50 px-4 py-3" aria-live="polite">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        {busy ? (
+          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+        ) : (
+          <Sparkles className="size-4 text-primary" aria-hidden />
+        )}
+        {busy ? t.loading : senses.length > 1 ? t.title(senses.length) : t.single}
+      </p>
+      {!busy ? (
+        <>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t.hint}</p>
+          <ul className="mt-3 grid gap-2">
+            {senses.map((s) => {
+              const active = s.uzbek.toLowerCase() === chosen;
+              return (
+                <li key={s.uzbek}>
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChoose(s)}
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-lg border bg-card px-3 py-2 text-left transition-colors outline-none hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/50",
+                      active && "border-primary bg-primary-soft/40",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                        active ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                      )}
+                    >
+                      {active ? <Check className="size-3.5" aria-hidden /> : null}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold" lang="uz">
+                        {s.uzbek}
+                        <span className="ml-2 text-xs font-normal text-muted-foreground" lang="en">
+                          {[s.part_of_speech, s.level].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      {s.gloss_uz ? (
+                        <span className="block text-xs text-muted-foreground" lang="uz">
+                          {s.gloss_uz}
+                        </span>
+                      ) : null}
+                      {s.example_en ? (
+                        <span className="mt-1 block text-sm italic" lang="en">
+                          {s.example_en}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+    </div>
   );
 }

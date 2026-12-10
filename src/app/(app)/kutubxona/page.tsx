@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
+import { aiFeedbackEnabled, aiProvider } from "@/lib/ai/config";
 import { uz } from "@/lib/i18n/uz";
 import { LibraryClient } from "./library-client";
 
@@ -23,7 +24,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
           </Button>
         }
       />
-      <LibraryClient hardOnly={qiyin === "1"} />
+      <LibraryClient hardOnly={qiyin === "1"} aiTools={aiFeedbackEnabled() && aiProvider() === "gemini"} />
     </>
   );
 }

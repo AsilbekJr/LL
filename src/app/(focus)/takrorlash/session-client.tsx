@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils";
 import { relearnSummary, relearnWhen } from "@/lib/srs/relearn";
 import { dayInTz } from "@/lib/srs/dates";
 
-export function SessionClient({ aiEnabled }: { aiEnabled: boolean }) {
+export function SessionClient({ aiEnabled, wordAi = false }: { aiEnabled: boolean; wordAi?: boolean }) {
   const session = useQuery({
     queryKey: ["session"],
     queryFn: () => loadSessionOfflineFirst(getSupabaseBrowserClient()),
@@ -126,6 +126,7 @@ export function SessionClient({ aiEnabled }: { aiEnabled: boolean }) {
         key={session.dataUpdatedAt}
         data={session.data}
         aiEnabled={aiEnabled}
+        wordAi={wordAi}
         onRestart={() => session.refetch()}
       />
     </>
@@ -177,10 +178,12 @@ function useAnswerWriter() {
 function Session({
   data,
   aiEnabled,
+  wordAi,
   onRestart,
 }: {
   data: LoadedSession;
   aiEnabled: boolean;
+  wordAi: boolean;
   onRestart: () => void;
 }) {
   const { config } = data;
@@ -384,6 +387,19 @@ function Session({
                 onAnswer={onAnswer}
                 second={sc.secondDirection}
                 aiEnabled={aiEnabled}
+                onExampleChange={
+                  wordAi
+                    ? (ex) =>
+                        setState((s) => {
+                          // The new example is used by every card of the word for the rest of the session.
+                          const byId = { ...s.byId };
+                          for (const [id, c] of Object.entries(byId)) {
+                            if (c.item.id === sc.item.id) byId[id] = { ...c, item: { ...c.item, ...ex } };
+                          }
+                          return { ...s, byId };
+                        })
+                    : undefined
+                }
               />
             ) : exercise.kind === "choice" ? (
               <ChoiceView ex={exercise} speech={speech} onAnswer={onAnswer} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Loader2, RotateCcw, X } from "lucide-react";
+import { Check, Loader2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
@@ -10,6 +10,8 @@ import { checkProduction, MIN_PRODUCTION_WORDS } from "@/lib/text/usage";
 import { FeedbackCard } from "@/components/production/production-task";
 import { useAiFeedback } from "@/components/production/use-ai-feedback";
 import type { AiFeedback } from "@/lib/production/feedback";
+import { fetchNewExample, type NewExample } from "@/lib/items/word-ai";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Exercise, SessionItem } from "@/lib/session/exercise";
 import type { ReviewResult } from "@/lib/srs/types";
 import { feedback } from "@/lib/feedback/feedback";
@@ -35,7 +37,15 @@ export function EncounterView({
   onAnswer,
   second,
   aiEnabled = false,
-}: ExerciseProps & { item: SessionItem; speech: SpeechPrefs; second?: boolean; aiEnabled?: boolean }) {
+  onExampleChange,
+}: ExerciseProps & {
+  item: SessionItem;
+  speech: SpeechPrefs;
+  second?: boolean;
+  aiEnabled?: boolean;
+  /** Misolni o'zgartirish: set when AI can write a new example (the session keeps it for the word). */
+  onExampleChange?: (ex: NewExample) => void;
+}) {
   // O'z gapi: only on a word's very first meeting, and only once per word.
   const askOwn = !second && item.type !== "sentence" && !item.own_sentence?.trim();
   useEnter(() => onAnswer(null));
@@ -67,6 +77,11 @@ export function EncounterView({
                 {item.example_uz}
               </p>
             ) : null}
+            {onExampleChange ? <ChangeExample item={item} onChange={onExampleChange} /> : null}
+          </div>
+        ) : onExampleChange ? (
+          <div className="mx-auto mt-6 max-w-md">
+            <ChangeExample item={item} onChange={onExampleChange} />
           </div>
         ) : null}
         <ContextList item={item} speech={speech} />
@@ -89,6 +104,62 @@ export function EncounterView({
           {uz.review.gotIt}
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Misolni o'zgartirish: the example is hard, unclear or forgettable — AI
+ * writes a new one (never one already seen) and it is saved to the word.
+ * Saving is best effort: offline the new example still serves this session.
+ */
+function ChangeExample({ item, onChange }: { item: SessionItem; onChange: (ex: NewExample) => void }) {
+  const t = uz.examples;
+  const [state, setState] = useState<"idle" | "busy" | "error" | "done">("idle");
+  const [seen, setSeen] = useState<string[]>([]);
+  async function change() {
+    if (state === "busy") return;
+    setState("busy");
+    const avoid = [...seen, item.example_en ?? ""].filter(Boolean).slice(-6);
+    try {
+      const ex = await fetchNewExample({
+        english: item.english,
+        uzbek: item.uzbek,
+        part_of_speech: item.part_of_speech ?? undefined,
+        level: item.cefr_level ?? undefined,
+        avoid,
+      });
+      setSeen(avoid);
+      onChange(ex);
+      setState("done");
+      void getSupabaseBrowserClient()
+        .from("items")
+        .update({ example_en: ex.example_en, example_uz: ex.example_uz })
+        .eq("id", item.id)
+        .then(
+          () => undefined,
+          () => undefined,
+        );
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-2"
+        onClick={() => void change()}
+        disabled={state === "busy"}
+      >
+        {state === "busy" ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
+        {state === "busy" ? t.changing : t.change}
+      </Button>
+      <span className="text-xs text-muted-foreground" aria-live="polite">
+        {state === "error" ? t.failed : state === "done" ? t.changed : null}
+      </span>
     </div>
   );
 }

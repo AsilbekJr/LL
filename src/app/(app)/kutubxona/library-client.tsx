@@ -54,7 +54,7 @@ const STATUS_TONE = {
 
 type Bulk = "schedule" | "suspend" | "resume" | "delete";
 
-export function LibraryClient({ hardOnly }: { hardOnly?: boolean }) {
+export function LibraryClient({ hardOnly, aiTools }: { hardOnly?: boolean; aiTools?: boolean }) {
   const t = uz.library;
   const library = useLibrary();
   const todayQ = useToday();
@@ -385,6 +385,7 @@ export function LibraryClient({ hardOnly }: { hardOnly?: boolean }) {
 
       <EditDialog
         item={editing}
+        aiTools={aiTools}
         onClose={() => setEditing(null)}
         onSaved={() => toast.success(t.done.edit)}
       />
@@ -497,10 +498,12 @@ function BulkButton({
 
 function EditDialog({
   item,
+  aiTools,
   onClose,
   onSaved,
 }: {
   item: LibraryItem | null;
+  aiTools?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -513,6 +516,7 @@ function EditDialog({
             key={item.id}
             initial={item}
             submitLabel={uz.library.save}
+            aiTools={aiTools}
             onSubmit={async (draft) => {
               await update.mutateAsync({ id: item.id, draft });
               onSaved();
